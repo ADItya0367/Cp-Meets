@@ -1,0 +1,25 @@
+{
+  "name": "cp-meets",
+  "version": "1.0.0",
+  "private": true,
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@fontsource-variable/sora": "5.3.1",
+    "@mediapipe/selfie_segmentation": "0.1.1675465747",
+    "express": "^4.19.2",
+    "livekit-client": "2.26.3",
+    "livekit-server-sdk": "^2.6.1",
+    "qrcode-generator": "2.0.4"
+  },
+  "devDependencies": {
+    "jsdom": "31.3.0",
+    "jsqr": "1.4.0"
+  }
+}
