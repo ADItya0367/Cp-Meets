@@ -1,0 +1,13 @@
+import { reminderDates, reminderText } from '../app/src/reminderTime.ts';
+const fail = (m) => { console.error('FAIL:', m); process.exit(1); };
+const ok = (m) => console.log('ok -', m);
+const fmt = (d) => `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+const L = (now, h, p) => reminderDates(now, h, p).map(fmt).join(' | ');
+if (L(new Date(2026, 11, 19, 10, 0), 18, false) !== '12/19 18:00 | 12/20 18:00 | 12/21 18:00') fail('today ahead'); ok('before the reminder time and not practised: first reminder is today');
+if (L(new Date(2026, 11, 19, 10, 0), 18, true) !== '12/20 18:00 | 12/21 18:00 | 12/22 18:00') fail('practised'); ok('already practised today: reminders start tomorrow');
+if (L(new Date(2026, 11, 19, 19, 30), 18, false) !== '12/20 18:00 | 12/21 18:00 | 12/22 18:00') fail('late'); ok('after the reminder time: starts tomorrow');
+if (reminderDates(new Date(2026, 11, 19, 17, 59, 30), 18, false)[0].getDate() !== 20) fail('margin'); ok('a reminder less than a minute away is not scheduled (starts tomorrow)');
+if (L(new Date(2026, 11, 31, 10, 0), 21, false) !== '12/31 21:00 | 1/1 21:00 | 1/2 21:00') fail('year'); ok('works across the new year');
+if (reminderDates(new Date(2026, 11, 19, 23, 50), 0, false)[0].getDate() !== 20) fail('midnight'); ok('midnight reminder after 23:50 is tomorrow');
+if (!reminderText(0, 5).title.includes('5-day streak') || reminderText(0, 0).title.includes('streak') || !reminderText(1, 5).body || !reminderText(2, 5).body) fail('text'); ok('first message mentions your streak only when you have one');
+console.log('ALL REMINDER TESTS PASSED');

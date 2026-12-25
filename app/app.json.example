@@ -1,0 +1,54 @@
+{
+  "expo": {
+    "name": "Cp Talks",
+    "slug": "cp-talks",
+    "scheme": "cptalks",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "icon": "./assets/icon.png",
+    "android": {
+      "package": "com.codepect.cptalks",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#000000"
+      },
+      "permissions": [
+        "RECORD_AUDIO",
+        "MODIFY_AUDIO_SETTINGS",
+        "INTERNET"
+      ],
+      "blockedPermissions": [
+        "android.permission.CAMERA",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      "@config-plugins/react-native-webrtc",
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Cp Talks uses the microphone for calls and live captions.",
+          "speechRecognitionPermission": "Cp Talks turns your speech into captions."
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "backgroundColor": "#000000",
+          "imageWidth": 200
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#3d47d6"
+        }
+      ]
+    ]
+  }
+}

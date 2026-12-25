@@ -1,0 +1,32 @@
+import { io } from 'socket.io-client';
+const U = 'http://localhost:3000';
+const fail = (m) => { console.error('FAIL:', m); process.exit(1); };
+const ok = (m) => console.log('ok -', m);
+setTimeout(() => fail('timeout'), 10000);
+const call = async (path, method = 'GET', body, token) => (await fetch(U + path, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: body ? JSON.stringify(body) : undefined })).json();
+const once = (s, ev, ms = 3000) => new Promise((res, rej) => { const t = setTimeout(() => rej(new Error('no ' + ev)), ms); s.once(ev, (d) => { clearTimeout(t); res(d); }); });
+const quiet = (s, ev) => new Promise((res) => { let got = false; s.once(ev, () => (got = true)); setTimeout(() => res(!got), 400); });
+const tag = Date.now(), socks = [];
+for (let i = 1; i <= 5; i++) {
+  const r = await call('/signup', 'POST', { adult: true, terms: true, email: `r${i}_${tag}@t.com`, password: 'secret1', name: 'User' + i });
+  const s = io(U, { auth: { token: r.token } }); await once(s, 'connect'); socks.push(s);
+}
+const [s1, s2, s3, s4, s5] = socks;
+let list = (await call('/rooms', 'GET', null, (await call('/login', 'POST', { email: `r1_${tag}@t.com`, password: 'secret1' })).token)).rooms;
+const themes = list.map((r) => r.theme).sort().join(','); if (themes !== 'arena,cafe,campfire,studio') fail('themes ' + themes); ok('4 themed rooms listed');
+const cafe = list.find((r) => r.theme === 'cafe').id;
+s1.emit('room:join', { id: cafe }); const j1 = await once(s1, 'room:joined');
+if (j1.members.length || j1.room.theme !== 'cafe') fail('join 1'); ok('first member joins empty room');
+const pj = once(s1, 'room:peer-joined'); s2.emit('room:join', { id: cafe });
+const j2 = await once(s2, 'room:joined'); const peer = await pj;
+if (j2.members.length !== 1 || j2.members[0].id !== s1.id || peer.id !== s2.id) fail('join 2'); ok('second member sees first, first sees second');
+const sig = once(s1, 'rsignal'); s2.emit('rsignal', { to: s1.id, data: { hi: 1 } }); const g = await sig; if (g.from !== s2.id) fail('rsignal'); ok('signal relayed inside room');
+const leak = quiet(s1, 'rsignal'); s5.emit('rsignal', { to: s1.id, data: { evil: 1 } }); if (!(await leak)) fail('outsider signal leaked'); ok('outsiders cannot signal into a room');
+s3.emit('room:join', { id: cafe }); await once(s3, 'room:joined'); s4.emit('room:join', { id: cafe }); await once(s4, 'room:joined');
+s5.emit('room:join', { id: cafe }); const e = await once(s5, 'room:error'); if (!/full/.test(e.message)) fail('full msg'); ok('5th person rejected: ' + e.message);
+list = (await call('/rooms', 'GET', null, (await call('/login', 'POST', { email: `r1_${tag}@t.com`, password: 'secret1' })).token)).rooms;
+const cafes = list.filter((r) => r.theme === 'cafe'); if (cafes.length !== 2 || !cafes.some((r) => r.count === 4) || !cafes.some((r) => r.count === 0)) fail('overflow room ' + JSON.stringify(cafes)); ok('full room spawns a fresh one');
+const l1 = once(s1, 'room:peer-left'), l3 = once(s3, 'room:peer-left'), l4a = once(s4, 'room:peer-left'); s2.emit('room:leave');
+const [a, b, c] = await Promise.all([l1, l3, l4a]); if (a.id !== s2.id || b.id !== s2.id || c.id !== s2.id) fail('peer-left'); ok('everyone told when someone leaves');
+const id3 = s3.id, l4 = once(s4, 'room:peer-left'); s3.disconnect(); if ((await l4).id !== id3) fail('disconnect'); ok('disconnect counts as leaving');
+console.log('ALL ROOM TESTS PASSED'); process.exit(0);

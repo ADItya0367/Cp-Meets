@@ -1,0 +1,28 @@
+# UNTESTED template: read deploy/README.md first.
+services:
+  server:
+    build: ../server
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      JWT_SECRET: ${JWT_SECRET}
+      ADMIN_TOKEN: ${ADMIN_TOKEN}
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      CONTACT_EMAIL: ${CONTACT_EMAIL}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      TURN_URL: turn:${DOMAIN}:3478?transport=udp,turn:${DOMAIN}:3478?transport=tcp
+      TURN_SECRET: ${TURN_SECRET}
+    volumes: [data:/data]
+  caddy:   # HTTPS + websockets (Android release builds block plain http)
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "caddy_data:/data"]
+    environment: { DOMAIN: "${DOMAIN}" }
+  coturn:  # relay for networks where direct calls fail
+    image: coturn/coturn
+    restart: unless-stopped
+    network_mode: host
+    command: ["-n", "--log-file=stdout", "--use-auth-secret", "--static-auth-secret=${TURN_SECRET}", "--realm=${DOMAIN}", "--fingerprint", "--no-cli", "--no-multicast-peers", "--min-port=49160", "--max-port=49200"]
+volumes: { data: {}, caddy_data: {} }

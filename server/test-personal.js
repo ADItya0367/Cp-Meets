@@ -1,0 +1,46 @@
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
+import { io } from 'socket.io-client';
+const procs = [];
+let mock;
+const cleanup = () => { procs.forEach((p) => p.kill()); try { mock.close(); } catch {} };
+const fail = (m) => { console.error('FAIL:', m); cleanup(); process.exit(1); };
+const ok = (m) => console.log('ok -', m);
+setTimeout(() => fail('timeout'), 40000);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let last = null, coachReply = JSON.stringify({ corrections: [{ type: 'Grammar', before: 'I go to school yesterday', after: 'I went to school yesterday', why: 'explain' }], highlight: '' });
+mock = createServer((q, r) => { let d = ''; q.on('data', (c) => (d += c)); q.on('end', () => { last = JSON.parse(d); r.setHeader('content-type', 'application/json'); r.end(JSON.stringify({ content: [{ type: 'text', text: last.system.includes('speaking coach') ? coachReply : 'Nice! A small fix.' }] })); }); }).listen(4002);
+procs.push(spawn('node', ['--disable-warning=ExperimentalWarning', 'index.js'], { env: { ...process.env, PORT: 3131, DB_FILE: ':memory:', ANTHROPIC_API_KEY: 'k', ANTHROPIC_URL: 'http://localhost:4002/v1/messages' }, stdio: 'ignore' }));
+for (let i = 0; i < 60; i++) { try { await fetch('http://localhost:3131/'); break; } catch { await sleep(150); } }
+const call = async (path, method = 'GET', body, token) => { const r = await fetch('http://localhost:3131' + path, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, json: await r.json() }; };
+const reg = async (n) => (await call('/signup', 'POST', { adult: true, terms: true, email: `${n}@t.com`, password: 'secret1', name: n, level: 'Beginner' })).json;
+const once = (s, ev, ms = 3000) => new Promise((res, rej) => { const t = setTimeout(() => rej(new Error('no ' + ev)), ms); s.once(ev, (d) => { clearTimeout(t); res(d); }); });
+const A = await reg('Ava'), B = await reg('Bo');
+if (A.user.face !== 'Ava' || A.user.lang !== 'English') fail('defaults ' + JSON.stringify(A.user)); ok('new accounts start with a face drawn from their name, and English explanations');
+for (const bad of ['<b>x</b>', 'x'.repeat(40), 'a/b', 123, ['x']]) if ((await call('/me', 'PATCH', { face: bad }, A.token)).status !== 400) fail('bad face ' + JSON.stringify(bad)); ok('unsafe or oversized face values are rejected');
+if ((await call('/me', 'PATCH', { lang: 'Klingon' }, A.token)).status !== 400) fail('lang'); ok('only languages from the list are accepted');
+let u = (await call('/me', 'PATCH', { face: 'maya-7x' }, A.token)).json.user; if (u.face !== 'maya-7x') fail('set face'); ok('a chosen face is saved');
+u = (await call('/me', 'PATCH', { face: '' }, A.token)).json.user; if (u.face !== 'Ava') fail('reset'); ok('clearing it returns to the default face');
+await call('/me', 'PATCH', { face: 'zz-1' }, A.token);
+// propagation
+await call('/friends/request', 'POST', { userId: B.user.id }, A.token); let fr = (await call('/friends', 'GET', null, B.token)).json; if (fr.requests[0].face !== 'zz-1') fail('request face'); ok('friend requests show the sender’s chosen face');
+await call('/friends/accept', 'POST', { userId: A.user.id }, B.token); fr = (await call('/friends', 'GET', null, B.token)).json; if (fr.friends[0].face !== 'zz-1') fail('friend face'); ok('friends list shows it');
+const lb = (await call('/leaderboard?scope=friends', 'GET', null, B.token)).json; if (lb.entries.find((e) => e.id === A.user.id)?.face !== 'zz-1' || lb.entries.find((e) => e.me)?.face !== 'Bo') fail('lb ' + JSON.stringify(lb.entries)); ok('ranking shows chosen faces, and the default for people who never chose');
+await call('/calls', 'POST', { peer: 'Ava', peerFace: 'zz-1<script>', seconds: 60 }, B.token); await call('/calls', 'POST', { peer: 'Cleo', seconds: 60 }, B.token);
+const act = (await call('/activity', 'GET', null, B.token)).json.items; if (act[1].face !== 'zz-1script' || act[0].face !== 'Cleo') fail('activity ' + JSON.stringify(act.map((x) => x.face))); ok('recent calls remember the partner’s face (cleaned of odd characters; falls back to their name)');
+const conn = async (t) => { const s = io('http://localhost:3131', { auth: { token: t } }); await once(s, 'connect'); return s; };
+const sa = await conn(A.token), sb = await conn(B.token); const ma = once(sa, 'matched'), mb = once(sb, 'matched'); sa.emit('find', { mood: 'Chill' }); await sleep(200); sb.emit('find', { mood: 'Chill' });
+const [pa, pb] = await Promise.all([ma, mb]); if (pb.peer.face !== 'zz-1' || pa.peer.face !== 'Bo') fail('matched faces'); ok('a match shows the other person’s face');
+sa.emit('leave'); await once(sb, 'peer-left');
+const rooms = (await call('/rooms', 'GET', null, A.token)).json.rooms; const rid = rooms[0].id;
+sa.emit('room:join', { id: rid }); await once(sa, 'room:joined'); const pj = once(sa, 'room:peer-joined'); sb.emit('room:join', { id: rid }); const jb = await once(sb, 'room:joined'); const pj2 = await pj;
+if (jb.members[0].face !== 'zz-1' || pj2.face !== 'Bo') fail('room faces'); ok('room seats show faces too (both for people already there and people joining)');
+sa.close(); sb.close();
+// languages
+await call('/me', 'PATCH', { lang: 'Hindi' }, A.token);
+await call('/review-call', 'POST', { utterances: ['I go to school yesterday'] }, A.token);
+if (!last.system.includes('Hindi') || !last.system.includes('Keep "before" and "after" in English')) fail('coach prompt ' + last.system.slice(-200)); ok('AI call review is told to explain in the learner’s language (Hindi) and keep the sentences in English');
+await call('/tutor', 'POST', { messages: [{ role: 'user', content: 'I go to school yesterday' }] }, A.token); if (!last.system.includes('first language is Hindi')) fail('tutor prompt'); ok('Cody is told the learner’s language too');
+await call('/review-call', 'POST', { utterances: ['I go to school yesterday'] }, B.token); if (last.system.includes('Write every "why"') || last.system.includes('Hindi')) fail('english prompt'); ok('English learners get the normal English prompt (no extra instructions)');
+await call('/tutor', 'POST', { messages: [{ role: 'user', content: 'hello there my friend' }] }, B.token); if (last.system.includes('first language')) fail('tutor english'); ok('same for Cody');
+cleanup(); console.log('ALL PERSONAL TESTS PASSED'); process.exit(0);
